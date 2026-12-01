@@ -26,3 +26,10 @@ dist/
 index.src.html
 build-obf.js
 quiz_src/
+
+# Tự host
+selfhost/.env
+selfhost/backups/
+selfhost/app/node_modules/
+selfhost/app/dist/
+selfhost/app/test-results/
