@@ -22,13 +22,18 @@ không dùng Supabase nữa, giữ nguyên giao diện và hành vi với khách
 - index.src.html (bản đọc được của index.html), bo-thu.html, tieng-trung-khu-cong-nghiep/index.html
 
 CÔNG NGHỆ BẮT BUỘC:
-- Docker Compose: nginx (cổng duy nhất 6000), api (Node 22 + TypeScript + Fastify + Zod + Kysely),
-  worker (cùng image, chạy pg-boss), db (postgres:16-alpine, không mở cổng ra ngoài), backup (pg_dump hằng đêm),
+- Docker Compose, KHÔNG dùng nginx/reverse proxy: container `app` (Node 22 + TypeScript + Fastify + Zod + Kysely)
+  mở thẳng cổng HTTP 6000 và tự phục vụ web tĩnh, /quantri (trang quản trị), /api, /uploads, /files.
+  Tunnel bên ngoài lo HTTPS và chuyển tiếp vào cổng 6000 (bật trustProxy). worker (cùng image, chạy pg-boss), db (postgres:16-alpine, không mở cổng ra ngoài), backup (pg_dump hằng đêm),
   mailpit (chỉ profile test).
 - Auth tự viết: cookie phiên HttpOnly/Secure/SameSite=Lax, token lưu hash trong DB, bcrypt để kiểm hash
   cũ từ Supabase (giữ nguyên mật khẩu học viên), kiểm Origin chống CSRF, rate-limit đăng nhập.
 - Kiểm quyền trong API thay cho RLS. Mỗi policy RLS cũ phải có test tương ứng.
-- File: volume local qua interface Storage. File bảo vệ phát qua nginx X-Accel-Redirect sau khi API kiểm quyền.
+- File: volume local qua interface Storage. File bảo vệ do app kiểm quyền rồi stream (hỗ trợ Range), không lộ đường dẫn thật.
+- Trang quản trị tại /quantri: tách code admin khỏi index.html công khai, giữ nguyên giao diện admin;
+  chưa đăng nhập thì hiện form đăng nhập; /#quantri và Ctrl/Cmd+Shift+A chuyển sang /quantri; bỏ mật khẩu nhúng JS.
+- TOÀN BỘ dữ liệu hiện tại phải chuyển vào Docker (mục 1.4 kế hoạch): mọi bảng, tài khoản + hash mật khẩu,
+  mọi bucket Storage, mọi URL supabase.co trong DB. Sau khi chuyển, không còn phụ thuộc Supabase.
 - Video: interface VideoProvider với adapter vdocipher, bunny, youtube.
 
 LUẬT KHÔNG ĐƯỢC PHÁ:
@@ -68,11 +73,12 @@ kế hoạch test. Không viết code ứng dụng ở giai đoạn này. Xong t
 
 **GĐ 1, hạ tầng**
 ```
-Duyệt GĐ0. Làm GĐ1: docker-compose.yml (+ profile test), Dockerfile đa tầng cho api/worker, nginx.conf
-(listen 80 trong container, map ra ${BIND_ADDR:-127.0.0.1}:6000), migrations Kysely cho toàn bộ schema,
+Duyệt GĐ0. Làm GĐ1: docker-compose.yml (+ profile test), Dockerfile đa tầng cho app/worker (KHÔNG nginx;
+app listen 0.0.0.0:6000, compose map ${BIND_ADDR:-127.0.0.1}:6000:6000), app phục vụ static + /quantri + /api, migrations Kysely cho toàn bộ schema,
 .env.example, healthcheck cho mọi service, GitHub Actions (lint, typecheck, unit, integration với Postgres,
 build image), khung Vitest + Playwright. Nghiệm thu: `docker compose up -d` rồi
-`curl -s http://127.0.0.1:6000/api/health` trả {"ok":true,"db":true}. Dừng và báo cáo.
+`curl -s http://127.0.0.1:6000/api/health` trả {"ok":true,"db":true}, `curl -I http://127.0.0.1:6000/` và
+`curl -I http://127.0.0.1:6000/quantri` trả 200. Dừng và báo cáo.
 ```
 
 **GĐ 2, auth và phân quyền**
@@ -95,7 +101,8 @@ với create-order cũ (đọc URL Supabase từ biến môi trường, bỏ qua
 **GĐ 4, API học viên/admin và front-end**
 ```
 Duyệt GĐ3. Làm GĐ4: toàn bộ API học viên + admin theo ARCHITECTURE.md; tạo assets/zizi-api.js; thay mọi sb.*
-trong index.src.html, bo-thu.html, tieng-trung-khu-cong-nghiep/index.html; bỏ thư viện supabase-js; chuyển nội
+trong index.src.html, bo-thu.html, tieng-trung-khu-cong-nghiep/index.html; tách admin ra trang /quantri
+(giữ nguyên giao diện, chuyển hướng từ /#quantri); bỏ thư viện supabase-js; chuyển nội
 dung Bộ thủ và KCN ra sau API (content_blocks); chạy build-obf.js trong Docker build để ra index.html.
 E2E Playwright (viewport iPhone): mua → QR → giả webhook → thành công → mail trong Mailpit → đăng nhập → học
 → lưu tiến độ; admin sửa/sắp xếp sản phẩm, tạo đơn tay → paid. Test: grep bundle không chứa bí mật. Dừng và báo cáo.
@@ -103,9 +110,13 @@ E2E Playwright (viewport iPhone): mua → QR → giả webhook → thành công 
 
 **GĐ 5, chuyển dữ liệu**
 ```
-Duyệt GĐ4. Làm GĐ5: scripts/migrate-from-supabase.ts (đọc SUPABASE_DB_URL + SUPABASE_URL/SERVICE_KEY từ env):
-copy public.* và auth.users (giữ id + encrypted_password), tải file bucket về volume và viết lại cover_url,
-chạy lại nhiều lần không trùng, in báo cáo đếm dòng cũ/mới và kiểm khoá ngoại. Có chế độ --dry-run.
+Duyệt GĐ4. Làm GĐ5 (mục 1.4 kế hoạch): scripts/migrate-from-supabase.ts, chạy bằng
+`docker compose run --rm app migrate-supabase` (đọc SUPABASE_DB_URL + SUPABASE_URL/SERVICE_KEY từ .env):
+chuyển TOÀN BỘ dữ liệu vào Docker: mọi bảng public.* (kể cả vocab_words, kcn_lessons, webhook_logs),
+auth.users giữ id + encrypted_password, MỌI bucket Storage về volume data/uploads, quét mọi cột text/jsonb để
+tải file có URL supabase.co về volume và viết lại URL. Chạy lại nhiều lần không trùng, có --dry-run.
+Script kiểm sau chuyển: đếm dòng từng bảng, đếm file + checksum từng bucket, kiểm khoá ngoại,
+0 chuỗi "supabase.co" trong DB và front-end, tài khoản test đăng nhập bằng mật khẩu cũ.
 Viết docs/CUTOVER.md: các bước cắt chuyển + rollback trong 5 phút. Không tự chạy lên production. Dừng và báo cáo.
 ```
 

@@ -53,43 +53,52 @@ storage: covers.upload / getPublicUrl          functions: staff-invite (+ fetch 
 ## 1. Kiến trúc mới: tất cả trong Docker Compose
 
 ```
-Internet ─► zizi.homenet.io.vn (tunnel của anh/chị) ─► host:6000
-                                                         │
-                                               ┌─────────▼─────────┐
-                                               │ nginx (cổng 6000) │  web tĩnh + /api + file bảo vệ
-                                               └──┬──────────┬─────┘
-                                     /api/*       │          │  /files/* (X-Accel-Redirect, chỉ khi API cho phép)
-                                         ┌────────▼───┐   ┌──▼──────────────┐
-                                         │ api (Node) │   │ volume uploads  │
-                                         └──┬─────┬───┘   └─────────────────┘
-                                            │     │ hàng đợi việc (pg-boss)
-                                   ┌────────▼┐  ┌─▼────────┐       ┌──────────────┐
-                                   │postgres │  │ worker   │──────►│ Resend/SePay │
-                                   │  16     │  │(email,   │       │ FB CAPI      │
-                                   └────┬────┘  │ video…)  │──────►│ Nhà cung cấp │
-                                        │       └──────────┘       │ video DRM    │
-                                   ┌────▼────┐                     └──────────────┘
-                                   │ backup  │ pg_dump + uploads mỗi đêm, giữ 14 bản
-                                   └─────────┘
+Internet ─► zizi.homenet.io.vn (tunnel của anh/chị, lo HTTPS) ─► host:6000 (HTTP thường)
+                                                                     │
+                                                    ┌────────────────▼─────────────────┐
+                                                    │ app (Node/Fastify) cổng 6000     │
+                                                    │  /            web bán hàng       │
+                                                    │  /quantri     trang quản trị     │
+                                                    │  /api/*       REST API + webhook │
+                                                    │  /uploads/*   ảnh bìa (công khai)│
+                                                    │  /files/*     file bảo vệ (kiểm  │
+                                                    │               quyền rồi stream)  │
+                                                    └───┬──────────────┬───────────────┘
+                                                        │              │ volume `data` (uploads + file tài liệu)
+                                               ┌────────▼┐   ┌─────────▼┐       ┌──────────────┐
+                                               │postgres │◄──│ worker   │──────►│ Resend/SePay │
+                                               │  16     │   │(email,   │       │ FB CAPI      │
+                                               └────┬────┘   │ video…)  │──────►│ Nhà cung cấp │
+                                                    │        └──────────┘       │ video DRM    │
+                                               ┌────▼────┐                      └──────────────┘
+                                               │ backup  │ pg_dump + volume data mỗi đêm, giữ 14 bản
+                                               └─────────┘
 ```
 
 | Service | Image | Vai trò |
 |---|---|---|
-| `nginx` | nginx:1.27-alpine | Cổng duy nhất **6000**. Phục vụ `index.html`/assets, proxy `/api` → api, phục vụ file bảo vệ qua `X-Accel-Redirect` (người dùng không bao giờ có đường dẫn file thật). Gắn header bảo mật (CSP, X-Frame-Options…) |
-| `api` | Node 22 + TypeScript + **Fastify** + Zod + Kysely | Thay toàn bộ Supabase: auth, REST API, webhook SePay, gửi mail, import khoá học |
-| `worker` | cùng image `api`, lệnh khác | Việc nền: gửi lại mail lỗi, đẩy video lên nhà cung cấp video, huỷ đơn pending quá hạn, gửi CAPI |
+| `app` | Node 22 + TypeScript + **Fastify** + Zod + Kysely | **Không dùng nginx.** Một container mở thẳng cổng HTTP **6000**, tự phục vụ tất cả: web tĩnh (`@fastify/static`), trang quản trị `/quantri`, REST API, webhook SePay, gửi mail, import khoá học. File bảo vệ được app kiểm quyền rồi stream từ volume (người dùng không bao giờ thấy đường dẫn file thật). App tự gắn header bảo mật (`@fastify/helmet`: CSP, X-Frame-Options…) và nén (`@fastify/compress`) |
+| `worker` | cùng image `app`, lệnh khác | Việc nền: gửi lại mail lỗi, đẩy video lên nhà cung cấp video, huỷ đơn pending quá hạn, gửi CAPI |
 | `db` | postgres:16-alpine | Dữ liệu, volume `pgdata`. **Không mở cổng ra ngoài** |
 | `backup` | postgres:16-alpine + cron | `pg_dump` + nén `uploads` mỗi đêm, giữ 14 bản (tuỳ chọn rclone đẩy lên cloud) |
 | `mailpit` | axllent/mailpit | **Chỉ ở profile `test`**: hộp thư giả để kiểm thử email |
 
-**Lý do chọn:** Postgres giữ nguyên schema cũ, nên chuyển dữ liệu gần như 1:1. Hàng đợi pg-boss chạy trên chính Postgres, không cần Redis. Fastify thì nhẹ, nhanh, dễ test. Lưu file trên volume local, kèm interface `Storage` để sau này đổi sang S3/R2/Bunny Storage mà không sửa code nghiệp vụ.
+**Lý do chọn:** Bỏ nginx nên chỉ còn 1 cổng, 1 tiến trình web, ít cấu hình hơn. Tunnel đã lo HTTPS, nên app chỉ cần HTTP và tin header `X-Forwarded-*` từ tunnel (`trustProxy`). Postgres giữ nguyên schema cũ, nên chuyển dữ liệu gần như 1:1. Hàng đợi pg-boss chạy trên chính Postgres, không cần Redis. Fastify thì nhẹ, nhanh, dễ test. Lưu file trên volume local, kèm interface `Storage` để sau này đổi sang S3/R2/Bunny Storage mà không sửa code nghiệp vụ.
 
 **Cổng 6000:**
-- Compose map `127.0.0.1:6000:80` nếu agent tunnel chạy **trên cùng máy**. Nếu agent tunnel ở máy khác trong LAN thì map IP LAN, **không** mở ra Internet.
+- Container `app` lắng nghe `0.0.0.0:6000` bên trong. Compose map `127.0.0.1:6000:6000` nếu agent tunnel chạy **trên cùng máy**. Nếu agent tunnel ở máy khác trong LAN thì map IP LAN, **không** mở ra Internet.
 - Lưu ý: Chrome/Firefox **chặn cổng 6000** (ERR_UNSAFE_PORT, vì là cổng X11). Khách đi qua tunnel bằng HTTPS 443 nên không bị ảnh hưởng, nhưng khi test trực tiếp `http://IP:6000` bằng trình duyệt sẽ bị chặn. Khi đó test bằng `curl`, hoặc mở qua domain tunnel.
 
 **Cấu hình** chỉ qua file `.env` trên server (repo chỉ có `.env.example`):
 `DATABASE_URL, SESSION_SECRET, SITE_URL, SEPAY_WEBHOOK_API_KEY, RESEND_API_KEY, MAIL_FROM, FB_PIXEL_ID, FB_CAPI_TOKEN, GOOGLE_CLIENT_ID/SECRET, VIDEO_PROVIDER + khoá của nhà cung cấp video, ADMIN_BOOTSTRAP_EMAIL`.
+
+### 1.0 Trang quản trị tại `/quantri`
+
+- Tunnel chỉ chuyển tiếp một cổng 6000. App định tuyến theo đường dẫn: `zizi.homenet.io.vn/quantri` (sau này là `zizichinese.com/quantri`) là trang quản trị.
+- Tách code admin ra khỏi `index.html` công khai thành trang riêng `/quantri`, **giao diện admin giữ nguyên**. Khách mua hàng không còn tải code admin về máy.
+- Chưa đăng nhập thì `/quantri` hiện form đăng nhập. Đăng nhập rồi nhưng không phải admin/staff thì báo "không có quyền". Mọi API `/api/admin/*` **luôn** kiểm quyền ở máy chủ, không phụ thuộc vào trang.
+- Link cũ `/#quantri` và phím tắt `Ctrl/Cmd+Shift+A` tự chuyển sang `/quantri`. Bỏ hẳn mật khẩu admin nhúng trong JS.
+- Các đường dẫn khác: `/` web bán hàng, `/bo-thu.html`, `/tieng-trung-khu-cong-nghiep/`, `/api/*`, `/uploads/*`, `/files/*`, `/schemas/*`.
 
 ### 1.1 Thay Supabase Auth bằng auth tự viết
 
@@ -111,7 +120,7 @@ Mỗi policy RLS cũ thành một hàm/middleware **có test riêng**:
 | `p_lessons_read` (preview hoặc đã sở hữu) | `canAccessProduct(user, productId)` |
 | `owns_vocab()`, `owns_kcn()` | `canAccessProduct(user, slug)` dùng chung, có `expires_at` + **combo** |
 | `p_orders_own`, `p_enroll_own`, `p_progress_own` | Lọc theo `user_id = session.user.id` |
-| Bucket `covers` public | `/uploads/covers/*` public; mọi file khác đều phải qua API |
+| Bucket `covers` public | `/uploads/covers/*` public (app phục vụ từ volume); mọi file khác đều phải qua `/files/*` có kiểm quyền |
 
 ### 1.3 Danh sách API (thay cho supabase-js)
 
@@ -141,13 +150,35 @@ Tương thích /functions/v1/create-order | order-status | sepay-webhook | forgo
 
 **Front-end:** giữ nguyên giao diện (HTML/CSS), chỉ thay tầng dữ liệu. Tạo `assets/zizi-api.js` với các hàm rõ ràng (`api.products.list()`, `api.auth.login()`…) rồi thay khoảng 50 chỗ gọi `sb.*` trong `index.src.html`, `bo-thu.html`, trang KCN. **Không** viết "shim giả supabase-js" cho phép trình duyệt tự chọn bảng/điều kiện, vì như vậy lại mở lỗ hổng. Bước build (obfuscate) giữ như cũ, chạy trong Docker build.
 
-### 1.4 Chuyển dữ liệu từ Supabase
+### 1.4 Chuyển TOÀN BỘ dữ liệu hiện tại vào Docker
 
-1. Lấy connection string Postgres của project Supabase (Settings → Database).
-2. Script `scripts/migrate-from-supabase.ts`: dump `public.*` + `auth.users` (id, email, encrypted_password, email_confirmed_at, created_at, raw_user_meta_data), tải toàn bộ file bucket `covers` (và bucket khác nếu có) về volume, rồi viết lại `cover_url`.
-3. Chạy thử trên staging nhiều lần (idempotent). In báo cáo đếm số dòng từng bảng cũ/mới, phải khớp 100%.
-4. **Cắt chuyển (cutover)**, khoảng 15–30 phút ngoài giờ cao điểm:
-   tạm dừng nút mua ở web cũ → chạy migrate lần cuối → đổi URL webhook trong SePay sang `https://zizichinese.com/api/webhooks/sepay` → trỏ DNS zizichinese.com vào tunnel → kiểm nhanh bằng một đơn 2.000đ → mở lại.
+Nguyên tắc: sau khi chuyển, hệ thống **không còn phụ thuộc Supabase cho bất kỳ dữ liệu nào**. Mọi thứ nằm trong volume Docker (`pgdata` + `data`) và được backup hằng đêm.
+
+| Dữ liệu | Hiện ở đâu | Chuyển vào |
+|---|---|---|
+| Tất cả bảng `public.*`: products, lessons, lesson_files, product_files, orders, enrollments, lesson_progress, settings, shipments, webhook_logs, discounts, **vocab_words (5000 từ)**, vocab_progress, **kcn_lessons**, profiles (role/perms) | Supabase Postgres | Postgres trong Docker, **giữ nguyên id** |
+| Tài khoản: `auth.users` (id, email, **hash mật khẩu bcrypt**, email_confirmed_at, created_at, metadata) | Supabase Auth | Bảng `users`. Học viên đăng nhập bằng mật khẩu cũ |
+| File: **mọi bucket** Supabase Storage (`covers` và bucket khác nếu có) | Supabase Storage | Volume `data/uploads/…`, rồi viết lại mọi URL trong DB |
+| File tài liệu/bài tập có link trỏ ra Supabase (trong `file_url`, `cover_url`, `gallery`, `landing_json`, `settings`) | Supabase Storage | Tải về volume, viết lại URL |
+| Ảnh/video trong `assets/` + các trang HTML | Repo / GitHub Pages | Đóng vào image `app` |
+| Nội dung Bộ thủ đang nằm cứng trong `bo-thu.html` | HTML công khai | Bảng `content_blocks` (chỉ người mua đọc được) |
+| Video bài học | YouTube / Bunny (chỉ lưu link trong `lessons`) | Link được giữ nguyên trong DB. **File video gốc** (nếu anh/chị còn giữ) được chép vào volume `data/video-masters/` làm bản lưu trữ. Video phát cho học viên vẫn đi qua nhà cung cấp DRM (mục 2.3) |
+| Dữ liệu từng nạp riêng ngoài repo (file seed 5000 từ, seed KCN) | Đã nằm trong Supabase | Đi theo bảng `vocab_words` / `kcn_lessons` ở trên, không cần file seed nữa |
+| Bí mật: SePay key, Resend key, FB CAPI token… | Supabase Edge Function Secrets | File `.env` trên server (không vào repo) |
+
+**Các bước:**
+1. Lấy connection string Postgres + service key của project Supabase, đặt vào `.env` trên server (chỉ dùng lúc chuyển).
+2. Script `scripts/migrate-from-supabase.ts`, chạy bằng `docker compose run --rm app migrate-supabase`:
+   - dump toàn bộ `public.*` + `auth.users` → nạp vào Postgres Docker;
+   - liệt kê **tất cả bucket** → tải mọi object về `data/uploads/<bucket>/…`;
+   - quét **mọi cột text/jsonb** tìm URL `*.supabase.co` → tải file về volume và thay bằng `/uploads/…` hoặc `/files/…`;
+   - chạy lại nhiều lần không trùng; có `--dry-run`.
+3. **Kiểm tra tự động sau khi chuyển** (script báo đỏ nếu sai):
+   - số dòng mọi bảng cũ = mới, và mọi khoá ngoại hợp lệ;
+   - số file trong mọi bucket = số file trong volume, cùng dung lượng/checksum;
+   - **không còn chuỗi `supabase.co`** ở bất kỳ đâu trong DB hay trong code front-end;
+   - 3 tài khoản test tạo sẵn trên Supabase đăng nhập được bằng mật khẩu cũ.
+4. **Cắt chuyển (cutover)**, khoảng 15–30 phút ngoài giờ cao điểm: tạm dừng nút mua ở web cũ → chạy migrate lần cuối (lấy đơn/học viên mới phát sinh) → đổi URL webhook trong SePay sang `https://zizichinese.com/api/webhooks/sepay` → trỏ tunnel/DNS zizichinese.com vào cổng 6000 → kiểm nhanh bằng một đơn 2.000đ → mở lại.
 5. Giữ project Supabase ở chế độ chỉ đọc **30 ngày** để đối soát, rồi mới xoá.
 
 ---
@@ -306,11 +337,11 @@ Upload → Kiểm tra JSON Schema (ajv) → Bản XEM TRƯỚC thay đổi → A
 | GĐ | Nội dung | Kết quả nghiệm thu |
 |---|---|---|
 | 0 | Nhận `index.src.html` + `build-obf.js`, khảo sát, viết `ARCHITECTURE.md` + danh sách API chi tiết | Anh/chị duyệt tài liệu |
-| 1 | Khung Docker Compose, migrations Postgres (schema cũ + bảng auth/sessions/import_jobs/content_blocks/product_bundles), CI, khung test | `docker compose up` chạy, `/api/health` OK qua cổng 6000 |
+| 1 | Khung Docker Compose (app cổng 6000, không nginx), migrations Postgres (schema cũ + bảng auth/sessions/import_jobs/content_blocks/product_bundles), CI, khung test | `docker compose up` chạy, `/api/health` OK qua cổng 6000 |
 | 2 | Auth + phân quyền + ma trận test phân quyền | Đăng ký/đăng nhập/quên mật khẩu chạy, test phân quyền xanh |
 | 3 | Port 5 Edge Function: đơn hàng, SePay, email, nhân viên + test hợp đồng SePay + parity | Đơn thử trên staging chạy trọn vòng |
-| 4 | API học viên + admin, thay toàn bộ `sb.*` ở front-end, chuyển nội dung Bộ thủ/KCN ra sau API | E2E mua → học → admin xanh |
-| 5 | Script chuyển dữ liệu từ Supabase + chạy thử trên staging | Báo cáo đếm dòng khớp, mật khẩu cũ dùng được |
+| 4 | API học viên + admin, tách admin ra `/quantri`, thay toàn bộ `sb.*` ở front-end, chuyển nội dung Bộ thủ/KCN ra sau API | E2E mua → học → admin xanh |
+| 5 | Script chuyển **toàn bộ** dữ liệu (DB, tài khoản, mọi bucket, link file) vào Docker + chạy thử trên staging | Đếm dòng + đếm file khớp, không còn `supabase.co`, mật khẩu cũ dùng được |
 | 6 | Import khoá học JSON/zip + xuất JSON + hoàn tác | Test import xanh, file mẫu + schema |
 | 7 | `VideoProvider` + VdoCipher/Bunny + watermark + giới hạn thiết bị | Phát video DRM trên 3 nền tảng |
 | 8 | Backup/khôi phục, giám sát (healthcheck, log, cảnh báo lỗi webhook), tài liệu vận hành | Diễn tập khôi phục thành công |
@@ -322,7 +353,7 @@ Upload → Kiểm tra JSON Schema (ajv) → Bản XEM TRƯỚC thay đổi → A
 
 1. **Đổi ngay mật khẩu root** của server (đã gửi qua chat). Tạo user `deploy` dùng SSH key, cho vào nhóm `docker`, tắt đăng nhập root bằng mật khẩu. **Không** dán mật khẩu vào prompt của Antigravity hay vào repo.
 2. File `index.src.html` + `build-obf.js` (+ `quiz_src/` nếu có).
-3. Connection string Postgres của Supabase (chỉ dùng lúc chuyển dữ liệu, giữ ở `.env` trên server).
+3. Connection string Postgres + service key của Supabase, và file video gốc nếu còn giữ (chỉ dùng lúc chuyển dữ liệu, giữ ở `.env` trên server).
 4. Xác nhận server có Docker Engine + compose plugin, tối thiểu 2 vCPU / 4GB RAM / 40GB đĩa trống (chưa tính video, vì video nằm ở nhà cung cấp).
 5. Agent tunnel chạy trên cùng máy với Docker hay máy khác? (để chọn bind `127.0.0.1:6000` hay IP LAN)
 6. Chọn nhà cung cấp video (đề xuất: VdoCipher dùng thử 30 ngày trước) và tạo OAuth client Google mới nếu muốn giữ đăng nhập Google.
