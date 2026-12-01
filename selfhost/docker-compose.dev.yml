@@ -1,0 +1,6 @@
+# Chỉ dùng khi phát triển/kiểm thử: mở db và PostgREST ra localhost để chạy app bằng tsx + vitest.
+services:
+  db:
+    ports: ["127.0.0.1:55432:5432"]
+  rest:
+    ports: ["127.0.0.1:53000:3000"]
