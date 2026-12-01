@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ZiZi Chinese: chạy toàn bộ trên PC Windows bằng Docker Desktop
 # Mở PowerShell trong thư mục selfhost rồi chạy:
 #   powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1
