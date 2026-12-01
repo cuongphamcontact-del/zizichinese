@@ -1,0 +1,20 @@
+const { chromium, devices } = require('playwright');
+(async () => {
+  const b = await chromium.launch({args:['--explicitly-allowed-ports=6000']});
+  const ctx = await b.newContext({ ...devices['iPhone 13'] });
+  const p = await ctx.newPage();
+  const ext = new Set(), errs = [], api = [];
+  p.on('request', r => { const u = r.url(); if (u.includes('supabase.co')) ext.add(u); if (/\/(rest|auth|functions|storage)\/v1/.test(u)) api.push(r.method()+' '+u.replace(/^https?:\/\/[^/]+/,'').slice(0,90)); });
+  p.on('pageerror', e => errs.push('pageerror: ' + e.message));
+  p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text().slice(0, 160)); });
+  await p.goto(process.argv[2] || 'http://127.0.0.1:6000/', { waitUntil: 'networkidle' });
+  await p.waitForTimeout(1500);
+  const txt = await p.evaluate(() => document.body.innerText);
+  console.log('has HSK1:', /HSK ?1/i.test(txt), '| has price 199:', /199[.,]000/.test(txt));
+  console.log('selfhost flag:', await p.evaluate(() => window.__ZIZI_SELFHOST__));
+  console.log('supabase.co requests:', [...ext]);
+  console.log('api calls:', [...new Set(api)].slice(0, 15));
+  console.log('errors:', errs.slice(0, 10));
+  await p.screenshot({ path: 'home.png' });
+  await b.close();
+})();
