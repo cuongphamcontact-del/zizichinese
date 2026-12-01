@@ -33,3 +33,4 @@ selfhost/backups/
 selfhost/app/node_modules/
 selfhost/app/dist/
 selfhost/app/test-results/
+selfhost/migration-reports/

@@ -1,0 +1,28 @@
+# Chuyển dữ liệu từ Supabase vào Docker (chạy tay, 1 lần hoặc nhiều lần — an toàn khi chạy lại).
+#   cd selfhost
+#   docker compose -f docker-compose.yml -f docker-compose.migrate.yml build app        # image zizi-app có script
+#   docker compose -f docker-compose.yml -f docker-compose.migrate.yml run --rm migrate --dry-run
+#   docker compose -f docker-compose.yml -f docker-compose.migrate.yml run --rm migrate
+#   docker compose -f docker-compose.yml -f docker-compose.migrate.yml run --rm migrate --only=verify
+# Cần trong .env: SUPABASE_DB_URL (Session pooler, cổng 5432), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+# Báo cáo JSON: ./migration-reports/ trên máy chủ.
+services:
+  migrate:
+    image: zizi-app
+    build: { context: .., dockerfile: selfhost/app/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://zizi:${POSTGRES_PASSWORD}@db:5432/zizi
+      STORAGE_ROOT: /data/storage
+      MIGRATION_REPORT_DIR: /reports
+    # root để ghi được thư mục báo cáo trên máy chủ; file tải về được chown lại cho chủ của /data/storage (user node)
+    user: "0:0"
+    volumes:
+      - storage:/data/storage
+      - ./migration-reports:/reports
+    entrypoint: ["node", "dist/scripts/migrate-from-supabase.js"]
+    command: []
