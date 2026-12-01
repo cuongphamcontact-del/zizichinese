@@ -34,7 +34,7 @@ CÔNG NGHỆ BẮT BUỘC:
   chưa đăng nhập thì hiện form đăng nhập; /#quantri và Ctrl/Cmd+Shift+A chuyển sang /quantri; bỏ mật khẩu nhúng JS.
 - TOÀN BỘ dữ liệu hiện tại phải chuyển vào Docker (mục 1.4 kế hoạch): mọi bảng, tài khoản + hash mật khẩu,
   mọi bucket Storage, mọi URL supabase.co trong DB. Sau khi chuyển, không còn phụ thuộc Supabase.
-- Video: interface VideoProvider với adapter vdocipher, bunny, youtube.
+- Video: interface VideoProvider, adapter chính là bunny (Bunny Stream), youtube chỉ cho video học thử.
 
 LUẬT KHÔNG ĐƯỢC PHÁ:
 1. Repo là PUBLIC. Tuyệt đối không commit mật khẩu, API key, connection string, IP nội bộ, dữ liệu khách.
@@ -131,11 +131,13 @@ lỗi theo đường dẫn trường), import 2 lần, xuất→nhập lại y h
 
 **GĐ 7, video bảo vệ**
 ```
-Duyệt GĐ6. Làm GĐ7 (mục 2.3): VideoProvider + adapter vdocipher (OTP/playbackInfo, watermark động email+SĐT),
-bunny (token auth + tuỳ chọn MediaCage), youtube (chỉ cho video học thử). Upload video từ gói import qua worker,
-hiện tiến độ. playback_sessions: giới hạn luồng đồng thời (mặc định 2) và thiết bị; log IP. Lớp phủ watermark
-cho provider không có sẵn. Test: người chưa mua không lấy được token, token hết hạn, vượt số luồng bị chặn.
-Dừng và báo cáo kèm hướng dẫn tôi tự thử trên iPhone, Android, Chrome máy tính.
+Duyệt GĐ6. Làm GĐ7 (mục 2.3): VideoProvider + adapter bunny: upload qua Bunny Stream API (từ gói import, chạy
+trong worker, hiện tiến độ), phát bằng embed có Token Authentication (ký SHA256 với BUNNY_TOKEN_AUTH_KEY, hết hạn
+ngắn, chỉ cấp cho người có quyền), bật MediaCage, cấu hình được thư viện Enterprise DRM (chỉ đổi library id, không đổi code).
+Adapter youtube chỉ cho video học thử. Lớp phủ watermark động email + SĐT học viên, đổi vị trí ngẫu nhiên.
+playback_sessions: giới hạn 2 luồng đồng thời, giới hạn thiết bị, log IP. Test: người chưa mua không lấy được
+token, token hết hạn bị từ chối, vượt số luồng bị chặn. Dừng và báo cáo kèm hướng dẫn tôi tự thử trên iPhone,
+Android, Chrome máy tính.
 ```
 
 **GĐ 8, vận hành**

@@ -276,16 +276,19 @@ Upload → Kiểm tra JSON Schema (ajv) → Bản XEM TRƯỚC thay đổi → A
 
 | Lựa chọn | DRM (đen màn hình) | Watermark động | Chi phí tham khảo | Nhận xét |
 |---|---|---|---|---|
-| **VdoCipher** | Widevine + FairPlay | **Có sẵn trong player** (email/SĐT/IP) | Gói Starter khoảng $149/năm, giới hạn băng thông theo gói | Chuyên cho e-learning, đủ 3 lớp ngay, chi phí khởi đầu thấp. **Khuyến nghị cho giai đoạn đầu** |
+| **VdoCipher** | Widevine + FairPlay | **Có sẵn trong player** (email/SĐT/IP) | Gói Starter khoảng $149/năm, giới hạn băng thông theo gói | Chuyên cho e-learning, đủ 3 lớp ngay, nhưng băng thông theo năm, đắt nhanh khi đông |
 | Bunny Stream + MediaCage Enterprise DRM | Widevine + FairPlay | Tự làm lớp phủ (dễ gỡ hơn) | Khoảng $99/tháng + phí theo license, cộng lưu trữ/băng thông rất rẻ | Web đang dùng Bunny sẵn. Hợp khi lượng xem lớn |
 | Bunny Stream (MediaCage Basic + token) | Không (chỉ mã hoá + token) | Tự làm lớp phủ | Vài USD/tháng | Chống tải tốt, **không** chống quay. Hợp cho video học thử |
 | Tự host trong Docker (ffmpeg → HLS AES-128) | Không | Tự làm lớp phủ | Chỉ tốn điện/mạng | Khoá giải mã lấy được bằng công cụ chuyên dụng. Băng thông upload mạng nhà **không đủ** cho nhiều học viên. Nếu tunnel là Cloudflare thì phát video qua tunnel nằm trong vùng xám điều khoản. **Không khuyến nghị** cho video chính |
 
-**Đề xuất:**
-- Code theo interface `VideoProvider` (`upload`, `getPlayback(user, lesson)`, `delete`, `status`), viết adapter `vdocipher`, `bunny`, `youtube` (giữ tương thích dữ liệu cũ). Mỗi khoá chọn nhà cung cấp trong admin.
-- Bắt đầu với **VdoCipher cho khoá trả phí** + Bunny/YouTube cho video học thử.
-- Video **không đi qua** server nhà/tunnel: học viên tải mảnh video trực tiếp từ CDN của nhà cung cấp. Server nhà chỉ cấp token.
-- Bổ sung phía web: chặn chuột phải/phím tắt trên player (chỉ để răn đe), tạm dừng khi tab bị ẩn lâu, ghi log phiên phát để đối soát chia sẻ tài khoản.
+**Đã chọn: Bunny Stream** (web đang dùng Bunny sẵn, rẻ nhất mỗi GB, không trần băng thông).
+- **Bước 1, chạy ngay:** Bunny Stream + **MediaCage Basic** (mã hoá, không có link tải) + **Token Authentication** (link phát ký bằng khoá bí mật, hết hạn sau vài giờ, gắn với học viên) + chặn domain chỉ cho zizichinese.com. Chi phí chỉ là lưu trữ và băng thông, vài USD/tháng. Chặn được việc tải video, **chưa** chặn được quay màn hình.
+- **Bước 2, bật khi doanh thu đủ:** **MediaCage Enterprise DRM** (Widevine + FairPlay), khoảng $99/tháng + phí license. Màn hình đen khi quay trên iPhone/Mac/Android. Cần liên hệ Bunny sales để kích hoạt và có chứng chỉ **FairPlay** từ Apple (cần tài khoản Apple Developer $99/năm, Apple duyệt mất vài ngày đến vài tuần, nên **nộp hồ sơ sớm**). Bật Enterprise bằng cách tạo một thư viện (library) mới trên Bunny và đưa video vào đó.
+- **Watermark động:** Bunny chỉ có watermark tĩnh lúc mã hoá, không có watermark theo từng người xem. Web tự vẽ lớp phủ email + SĐT học viên **chạy vị trí ngẫu nhiên** đè lên player. Lớp phủ này người rành kỹ thuật có thể gỡ, nhưng đủ răn đe số đông.
+- Code vẫn theo interface `VideoProvider` (`upload`, `getPlayback(user, lesson)`, `delete`, `status`) với adapter `bunny` (chính) và `youtube` (chỉ video học thử, giữ tương thích dữ liệu cũ), để sau này đổi hãng không phải viết lại.
+- Video **không đi qua** server nhà/tunnel: học viên tải mảnh video trực tiếp từ CDN Bunny. Server nhà chỉ ký token.
+- Bổ sung phía web: chặn chuột phải/phím tắt trên player (chỉ để răn đe), giới hạn 2 luồng phát cùng lúc mỗi tài khoản, ghi log phiên phát để đối soát chia sẻ tài khoản.
+- Khoá bí mật cần cho `.env`: `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_TOKEN_AUTH_KEY`, `BUNNY_CDN_HOSTNAME`.
 
 ---
 
@@ -343,7 +346,7 @@ Upload → Kiểm tra JSON Schema (ajv) → Bản XEM TRƯỚC thay đổi → A
 | 4 | API học viên + admin, tách admin ra `/quantri`, thay toàn bộ `sb.*` ở front-end, chuyển nội dung Bộ thủ/KCN ra sau API | E2E mua → học → admin xanh |
 | 5 | Script chuyển **toàn bộ** dữ liệu (DB, tài khoản, mọi bucket, link file) vào Docker + chạy thử trên staging | Đếm dòng + đếm file khớp, không còn `supabase.co`, mật khẩu cũ dùng được |
 | 6 | Import khoá học JSON/zip + xuất JSON + hoàn tác | Test import xanh, file mẫu + schema |
-| 7 | `VideoProvider` + VdoCipher/Bunny + watermark + giới hạn thiết bị | Phát video DRM trên 3 nền tảng |
+| 7 | `VideoProvider` + Bunny (token + MediaCage, sẵn sàng Enterprise DRM) + watermark lớp phủ + giới hạn thiết bị | Phát video DRM trên 3 nền tảng |
 | 8 | Backup/khôi phục, giám sát (healthcheck, log, cảnh báo lỗi webhook), tài liệu vận hành | Diễn tập khôi phục thành công |
 | 9 | Cắt chuyển theo mục 1.4 | Checklist nghiệm thu đủ dấu ✓ |
 
@@ -356,5 +359,5 @@ Upload → Kiểm tra JSON Schema (ajv) → Bản XEM TRƯỚC thay đổi → A
 3. Connection string Postgres + service key của Supabase, và file video gốc nếu còn giữ (chỉ dùng lúc chuyển dữ liệu, giữ ở `.env` trên server).
 4. Xác nhận server có Docker Engine + compose plugin, tối thiểu 2 vCPU / 4GB RAM / 40GB đĩa trống (chưa tính video, vì video nằm ở nhà cung cấp).
 5. Agent tunnel chạy trên cùng máy với Docker hay máy khác? (để chọn bind `127.0.0.1:6000` hay IP LAN)
-6. Chọn nhà cung cấp video (đề xuất: VdoCipher dùng thử 30 ngày trước) và tạo OAuth client Google mới nếu muốn giữ đăng nhập Google.
+6. Tài khoản Bunny Stream (bật Token Authentication), nộp hồ sơ chứng chỉ FairPlay với Apple sớm nếu định bật DRM, và tạo OAuth client Google mới nếu muốn giữ đăng nhập Google.
 7. Cân nhắc chuyển repo sang **private** để commit được mã nguồn đọc được, khỏi phải giữ bản src ngoài repo.
