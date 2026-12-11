@@ -43,3 +43,20 @@ Mọi thứ trong file này chạy ở trình duyệt nên **ai cũng xem đư�
 ## Lộ trình
 
 Bản vận hành thật: Next.js + Supabase (DB/Storage/Auth) + SePay (thanh toán tự động). Chi tiết trong `docs/spec-ky-thuat.md`.
+
+## Tuân thủ NĐ 248/2026 (cập nhật 08/12/2026) — GIỮ KHI BUILD LẠI TỪ index.src.html
+
+Hồ sơ thông báo website trên online.gov.vn yêu cầu các nội dung sau. Khi build lại `index.html` từ `index.src.html`, phải giữ đủ:
+
+1. Hai trang tĩnh riêng (không nằm trong index.html, build không ảnh hưởng):
+   - `thong-tin-chu-quan/index.html` → https://zizichinese.com/thong-tin-chu-quan/
+   - `quy-che-hoat-dong/index.html` → https://zizichinese.com/quy-che-hoat-dong/
+2. Footer, cột "Chính sách" — 2 link đầu tiên:
+   ```html
+   <a href="/thong-tin-chu-quan/">Thông tin chủ quản nền tảng</a><a href="/quy-che-hoat-dong/">Quy chế hoạt động</a>
+   ```
+3. Mọi link `openPolicy('x')` dùng `href="/#chinh-sach/x"` (không dùng `href="#"`), để mỗi chính sách có đường dẫn thật.
+4. Ngay sau `<div class="foot-legal" id="footLegal">…</div>` (khối này bị JS ghi đè nên phải là khối riêng):
+   ```html
+   <div class="foot-legal" style="border-top:0;padding-top:6px"><span>Người đại diện theo pháp luật: Phạm Duy Cường</span><span>GCN ĐKDN số 0319210523 cấp lần đầu ngày 10/10/2025 tại Phòng Đăng ký kinh doanh – Sở Tài chính Thành phố Hồ Chí Minh</span></div>
+   ```
