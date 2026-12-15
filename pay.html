@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thanh toán đơn hàng · ZiZi Chinese</title>
+<link rel="icon" href="assets/favicon-32.png?v=2">
+<style>
+  :root{--jade:#2FBFA6;--jade-d:#1AA88E;--jade-tint:#E3F6F2;--jade-line:#A6E3D8;--cinnabar:#F05340;--cinnabar-d:#D23B2B;--gold:#F2B42E;--paper:#F2FAF8;--ink:#13211D;--mut:#5c716b;--line:#D7ECE6}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper);-webkit-text-size-adjust:100%}
+  .wrap{max-width:440px;margin:0 auto;padding:16px 14px 40px}
+  .card{background:#fff;border:1px solid var(--jade-line);border-radius:18px;overflow:hidden;box-shadow:0 18px 44px -24px rgba(26,168,142,.5)}
+  .top{background:linear-gradient(135deg,var(--jade),var(--jade-d));color:#fff;padding:18px 20px;text-align:center}
+  .top .lg{font-size:16px;font-weight:900;letter-spacing:.3px}
+  .top .t{font-size:13px;opacity:.92;margin-top:2px}
+  .body{padding:18px 18px 20px}
+  .ord{display:flex;justify-content:space-between;align-items:center;background:var(--jade-tint);border:1px solid var(--jade-line);border-radius:12px;padding:10px 14px;margin-bottom:16px}
+  .ord .l{font-size:12px;color:var(--mut)}
+  .ord .code{font-weight:800;font-size:15px}
+  .ord .amt{font-weight:900;font-size:20px;color:var(--cinnabar-d)}
+  .qrbox{text-align:center;margin:4px 0 16px}
+  .qrbox img{width:230px;max-width:72%;border:1px solid var(--line);border-radius:14px;padding:8px;background:#fff}
+  .qrbox .hint{font-size:12.5px;color:var(--mut);margin-top:8px;line-height:1.5}
+  .or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:12px;margin:14px 2px}
+  .or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+  .rows{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .row .k{font-size:12px;color:var(--mut)}
+  .row .v{font-weight:700;font-size:14.5px;word-break:break-word}
+  .row .vc{color:var(--cinnabar-d)}
+  .cp{flex:0 0 auto;background:var(--jade-tint);color:var(--jade-d);border:1px solid var(--jade-line);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:800;cursor:pointer}
+  .cp:active{transform:scale(.96)}
+  .cp.done{background:var(--jade-d);color:#fff;border-color:var(--jade-d)}
+  .note{font-size:12px;color:var(--mut);line-height:1.6;margin:16px 4px 0;text-align:center}
+  .status{margin-top:14px;text-align:center;font-size:13px;color:var(--mut)}
+  .dotpulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-right:6px;animation:p 1s infinite}
+  @keyframes p{0%,100%{opacity:.3}50%{opacity:1}}
+  .foot{text-align:center;font-size:11px;color:#9aa8a2;margin-top:16px}
+  .ok{position:fixed;inset:0;background:rgba(19,33,29,.6);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+  .ok.show{display:flex}
+  .okc{background:#fff;border-radius:18px;max-width:380px;width:100%;padding:28px 22px;text-align:center}
+  .okc .ic{width:66px;height:66px;border-radius:50%;background:var(--jade-tint);color:var(--jade-d);font-size:36px;line-height:66px;margin:0 auto 12px}
+  .okc h2{margin:0 0 6px;font-size:19px}
+  .okc p{margin:0;color:var(--mut);font-size:14px;line-height:1.6}
+  .okc a{display:inline-block;margin-top:16px;background:var(--jade-d);color:#fff;text-decoration:none;font-weight:800;padding:11px 22px;border-radius:999px}
+  .err{color:var(--cinnabar-d);text-align:center;padding:20px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="top"><div class="lg">字 ZiZi Chinese</div><div class="t">Hoàn tất thanh toán để vào học</div></div>
+    <div class="body" id="body">
+      <div class="status"><span class="dotpulse"></span>Đang tải thông tin chuyển khoản…</div>
+    </div>
+  </div>
+  <div class="foot">© ZiZi Chinese · Thanh toán an toàn, hệ thống tự xác nhận</div>
+</div>
+
+<div class="ok" id="okOverlay"><div class="okc">
+  <div class="ic">✓</div><h2>Đã nhận thanh toán!</h2>
+  <p>Cảm ơn bạn 💛 Tài khoản học đã được gửi tới email của bạn. Đăng nhập tại ZiZi Chinese để bắt đầu học ngay.</p>
+  <a href="https://zizichinese.com/#dang-nhap">Đăng nhập vào học</a>
+</div></div>
+
+<script>
+const SB_URL='https://xchteoujpstqistejips.supabase.co';
+const SB_KEY='sb_publishable_q1lv-nm0nAvtcDVkDcVGKg_xshROd1l';
+const qs=new URLSearchParams(location.search);
+const CODE=(qs.get('code')||'').trim().toUpperCase();
+const AMOUNT=Math.round(+(qs.get('amount')||0))||0;
+const _vnd=n=>Number(n||0).toLocaleString('vi-VN');
+
+async function getBank(){
+  try{
+    const r=await fetch(`${SB_URL}/rest/v1/settings?key=eq.bank_info&select=value`,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
+    const j=await r.json(); return (j&&j[0]&&j[0].value)||null;
+  }catch(e){ return null; }
+}
+function copy(val,btn){
+  const done=()=>{const o=btn.textContent;btn.textContent='✓ Đã chép';btn.classList.add('done');setTimeout(()=>{btn.textContent=o;btn.classList.remove('done');},1400);};
+  try{ navigator.clipboard.writeText(val).then(done,()=>fallback(val,done)); }catch(e){ fallback(val,done); }
+}
+function fallback(val,done){ const t=document.createElement('textarea');t.value=val;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){}t.remove(); }
+window.copy=copy;
+
+async function render(){
+  const body=document.getElementById('body');
+  if(!CODE){ body.innerHTML='<div class="err">Thiếu mã đơn hàng. Vui lòng mở lại link trong email.</div>'; return; }
+  const bank=await getBank();
+  if(!bank||!bank.bank||!bank.account_no){ body.innerHTML='<div class="err">Chưa lấy được thông tin ngân hàng. Vui lòng thử lại sau.</div>'; return; }
+  const acctName=bank.account_name||'ZIZI CHINESE';
+  const qr=`https://img.vietqr.io/image/${bank.bank}-${bank.account_no}-compact2.png?amount=${AMOUNT}&addInfo=${encodeURIComponent(CODE)}&accountName=${encodeURIComponent(acctName)}`;
+  body.innerHTML=`
+    <div class="ord"><div><div class="l">Mã đơn</div><div class="code">${CODE}</div></div>
+      <div style="text-align:right"><div class="l">Số tiền</div><div class="amt">${_vnd(AMOUNT)}đ</div></div></div>
+    <div class="qrbox"><img src="${qr}" alt="QR chuyển khoản">
+      <div class="hint">📱 Mở <b>app ngân hàng</b> → quét QR là tự điền sẵn số tiền & nội dung.</div></div>
+    <div class="or">hoặc chuyển khoản thủ công</div>
+    <div class="rows">
+      <div class="row"><div><div class="k">Ngân hàng</div><div class="v">${bank.bank}</div></div></div>
+      <div class="row"><div><div class="k">Số tài khoản</div><div class="v">${bank.account_no}</div></div><button class="cp" onclick="copy('${bank.account_no}',this)">Chép</button></div>
+      <div class="row"><div><div class="k">Chủ tài khoản</div><div class="v">${acctName}</div></div></div>
+      <div class="row"><div><div class="k">Số tiền</div><div class="v vc">${_vnd(AMOUNT)}đ</div></div><button class="cp" onclick="copy('${AMOUNT}',this)">Chép</button></div>
+      <div class="row"><div><div class="k">Nội dung chuyển khoản</div><div class="v vc">${CODE}</div></div><button class="cp" onclick="copy('${CODE}',this)">Chép</button></div>
+    </div>
+    <div class="note">Chuyển khoản <b>đúng nội dung</b> <b>${CODE}</b> để hệ thống tự nhận. Vào học ngay sau khi thanh toán vài phút.</div>
+    <div class="status" id="st"><span class="dotpulse"></span>Đang chờ bạn chuyển khoản… trang sẽ tự báo khi nhận được tiền.</div>`;
+  poll();
+}
+let _tries=0;
+async function poll(){
+  if(_tries++>240) return; // ~20 phút
+  try{
+    const r=await fetch(`${SB_URL}/functions/v1/order-status?code=${encodeURIComponent(CODE)}`,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
+    const j=await r.json();
+    if(j&&j.status==='paid'){ document.getElementById('okOverlay').classList.add('show'); return; }
+  }catch(e){}
+  setTimeout(poll,5000);
+}
+render();
+</script>
+</body>
+</html>
